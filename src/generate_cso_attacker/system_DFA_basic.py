@@ -57,7 +57,7 @@ class ClosedLoopSystem:
         event_system,
         transition_origin_system,
         transition_supervisor,
-        max_depth=15 # 增加默认深度以覆盖更完整的状态空间
+        max_depth=None
         ):
         """
         通过可达性搜索生成闭环系统的所有状态集合。
@@ -80,11 +80,11 @@ class ClosedLoopSystem:
             (curr_s, curr_o), depth = queue.popleft()
             
             # 超过最大深度限制则停止扩展该分支
-            if depth >= max_depth:
+            if max_depth is not None and depth >= max_depth:
                 continue
                 
             # 遍历系统中可能发生的所有事件
-            for event in event_system:
+            for event in sorted(event_system):
                 o_key = (curr_o, event)
                 s_key = (curr_s, event)
                 
@@ -142,14 +142,15 @@ class ClosedLoopSystem:
                 initial_states.append((s_init, o_init))
         
         # 使用队列进行可达性搜索
-        queue = initial_states.copy()
+        queue = deque(initial_states)
+        events = sorted(event_system)
         visited_states = set(initial_states)
         
         while queue:
-            curr_s_state, curr_o_state = queue.pop(0)
+            curr_s_state, curr_o_state = queue.popleft()
             
             # 遍历系统中可能发生的所有事件
-            for event in event_system:
+            for event in events:
                 # 定义查找键
                 o_key = (curr_o_state, event)
                 s_key = (curr_s_state, event)
@@ -206,7 +207,7 @@ class ClosedLoopSystem:
             return "black"
 
         visited = set()
-        queue = []
+        queue = deque()
 
         # 3. 处理初始状态并添加标识箭头
         if initial_states:
@@ -217,17 +218,15 @@ class ClosedLoopSystem:
                 dot.edge(init_name, str(s_init))
                 queue.append((s_init, 0))
 
-        max_depth = 15 # 适当增加深度以显示完整系统
-
         while queue:
-            curr_state, depth = queue.pop(0)
-            if curr_state in visited or depth > max_depth:
+            curr_state, depth = queue.popleft()
+            if curr_state in visited:
                 continue
             visited.add(curr_state)
 
             # 4. 节点属性：如果是秘密状态，设置背景色
             node_id = str(curr_state)
-            label = f"{curr_state[0]},{curr_state[1]}"
+            label = f"{curr_state[1]},z{curr_state[0]}"
             
             if state_system_secret and curr_state[1] in state_system_secret:
                 dot.node(node_id, label=label, style="filled", fillcolor="pink")
@@ -241,7 +240,8 @@ class ClosedLoopSystem:
                 
                 if target not in visited:
                     queue.append((target, depth + 1))
-        dot.render(file_name, view=False, cleanup=True)
+        if file_name is not None:
+            dot.render(file_name, view=False, cleanup=True)
         
         return dot
     
@@ -279,9 +279,10 @@ class ClosedLoopSystem:
         else:
             queue = [(s, (), 0) for s in state_initial_closed_loop_system]
 
+        queue = deque(queue)
         # 4. BFS 搜索路径
         while queue:
-            curr_state, curr_path, depth = queue.pop(0)
+            curr_state, curr_path, depth = queue.popleft()
             
             if depth >= max_depth:
                 continue
